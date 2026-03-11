@@ -16,7 +16,6 @@
   /* ── Cached refs ─────────────────────────────────────────── */
   const nav       = document.getElementById("nav");
   const hamburger = document.getElementById("hamburger");
-  const mobileNav = document.getElementById("mobileNav");
   const form      = document.getElementById("bookingForm");
   const submitBtn = document.getElementById("submitBtn");
   const formStat  = document.getElementById("formStatus");
@@ -46,26 +45,93 @@
     });
   }
 
-  /* ── Hamburger menu ──────────────────────────────────────── */
+  /* ── Hamburger menu (Dynamic Creation) ──────────────────────────────────────── */
+  let mobileNav = null;
+
   function closeMenu() {
     hamburger.classList.remove("open");
-    mobileNav.classList.remove("open");
     hamburger.setAttribute("aria-expanded", "false");
-    mobileNav.setAttribute("aria-hidden", "true");
+    
+    if (mobileNav) {
+      mobileNav.classList.remove("open");
+      mobileNav.setAttribute("aria-hidden", "true");
+      
+      // Remove from DOM when transition finishes
+      setTimeout(() => {
+        if (mobileNav && !hamburger.classList.contains("open")) {
+          mobileNav.remove();
+          mobileNav = null;
+        }
+      }, 400); // Wait for CSS transition (0.4s)
+    }
   }
 
-  hamburger.addEventListener("click", () => {
-    const open = hamburger.classList.toggle("open");
-    mobileNav.classList.toggle("open", open);
-    hamburger.setAttribute("aria-expanded", String(open));
-    mobileNav.setAttribute("aria-hidden", String(!open));
+  function createMobileNav() {
+    // Create the drawer div structure dynamically
+    mobileNav = document.createElement("div");
+    mobileNav.className = "nav__drawer";
+    mobileNav.id = "mobileNav";
+    mobileNav.setAttribute("aria-hidden", "true");
+
+    // Copy links dynamically from the main nav
+    const desktopLinks = document.querySelectorAll(".nav__links a");
+    desktopLinks.forEach((origNode) => {
+      const link = document.createElement("a");
+      link.href = origNode.href;
+      link.innerHTML = origNode.innerHTML; // Keeps nested elements if any
+      
+      // Copy appropriate styles
+      if (origNode.classList.contains("btn")) {
+        link.className = "btn btn--primary";
+      } else {
+        link.className = "drawer-link";
+      }
+      
+      link.addEventListener("click", closeMenu);
+      mobileNav.appendChild(link);
+    });
+
+    nav.appendChild(mobileNav);
+    // Force browser to recalculate layout so the transition isn't skipped
+    void mobileNav.offsetWidth; 
+  }
+
+  function toggleMenu(e) {
+    if (e) e.stopPropagation();
+    
+    if (hamburger.classList.contains("open")) {
+      closeMenu();
+    } else {
+      // Build the structure from scratch if it isn't in DOM
+      if (!mobileNav) {
+        createMobileNav();
+      }
+      
+      hamburger.classList.add("open");
+      hamburger.setAttribute("aria-expanded", "true");
+      
+      mobileNav.classList.add("open");
+      mobileNav.setAttribute("aria-hidden", "false");
+    }
+  }
+
+  hamburger.addEventListener("click", toggleMenu);
+
+  document.addEventListener("click", (e) => { 
+    if (!nav.contains(e.target) && hamburger.classList.contains("open")) {
+      closeMenu(); 
+    }
   });
 
-  mobileNav.querySelectorAll("a").forEach((a) => a.addEventListener("click", closeMenu));
-  document.addEventListener("click", (e) => { if (!nav.contains(e.target)) closeMenu(); });
+  // Ensure menu closes on resize if switching to desktop view
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 900 && hamburger.classList.contains("open")) {
+      closeMenu();
+    }
+  });
 
   /* ── Scroll-reveal ─────────────────────────────────────────
-     On mobile (< 769px): mark everything visible immediately.
+     On mobile (<769px): mark everything visible immediately.
      On desktop: use IntersectionObserver for smooth reveals.
   ──────────────────────────────────────────────────────────*/
   const reveals = document.querySelectorAll(".reveal");
@@ -153,11 +219,29 @@
     submitBtn.disabled = true;
     setStatus("", "");
 
-    // Simulate network request — replace with real fetch() call
-    await pause(1600);
+    // Collect form data
+    const name    = document.getElementById("fn")?.value.trim() || "there";
+    const phone   = document.getElementById("fp")?.value.trim() || "";
+    const email   = document.getElementById("fe")?.value.trim() || "";
+    const date    = document.getElementById("fd")?.value || "";
+    const service = document.getElementById("fs")?.value || "Not selected";
+    const message = document.getElementById("fm")?.value.trim() || "No details provided";
 
-    const name = document.getElementById("fn")?.value.trim() || "there";
-    const date = document.getElementById("fd")?.value || "";
+    // Build WhatsApp message with all form data
+    const waMsg = [
+      `📋 *New Booking Request*`,
+      `👤 Name: ${name}`,
+      `📞 Phone: ${phone}`,
+      `📧 Email: ${email}`,
+      `📅 Preferred Date: ${fmtDate(date)}`,
+      `🎨 Service: ${service}`,
+      `📝 Details: ${message}`,
+    ].join("%0A");
+
+    const waUrl = `https://wa.me/2349050421537?text=${encodeURIComponent(waMsg)}`;
+
+    // Brief delay so user sees loading feedback
+    await pause(800);
 
     submitBtn.classList.remove("loading");
     submitBtn.disabled = false;
@@ -167,7 +251,12 @@
       if (input) input.style.borderColor = "";
     });
 
-    setStatus(`✅ Booking received, ${name}! We'll confirm your slot for ${fmtDate(date)} within 2 hours.`, "ok");
+    setStatus(`✅ Redirecting to WhatsApp, ${name}! Complete your booking there.`, "ok");
+
+    // Open WhatsApp in new tab with all form data
+    setTimeout(() => {
+      window.open(waUrl, "_blank", "noopener,noreferrer");
+    }, 400);
   });
 
   function setStatus(txt, type) {
